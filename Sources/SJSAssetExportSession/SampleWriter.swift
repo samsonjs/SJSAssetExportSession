@@ -27,8 +27,6 @@ actor SampleWriter {
         queue.asUnownedSerialExecutor()
     }
 
-    let progressStream: AsyncStream<Float>
-
     private let progressContinuation: AsyncStream<Float>.Continuation
 
     // MARK: Inputs
@@ -63,12 +61,13 @@ actor SampleWriter {
         optimizeForNetworkUse: Bool = false,
         metadata: [AVMetadataItem] = [],
         drawFrame: sending FrameArtist? = nil,
+        progressContinuation: AsyncStream<Float>.Continuation,
         outputURL: URL,
         fileType: AVFileType
     ) async throws {
         precondition(!videoOutputSettings.isEmpty)
 
-        (progressStream, progressContinuation) = AsyncStream<Float>.makeStream()
+        self.progressContinuation = progressContinuation
 
         let reader = try AVAssetReader(asset: asset)
         if let timeRange {
@@ -231,14 +230,6 @@ actor SampleWriter {
         }
 
         progressContinuation.yield(1.0)
-
-        // Make sure the last progress value is yielded before returning.
-        await withCheckedContinuation { continuation in
-            progressContinuation.onTermination = { _ in
-                continuation.resume(returning: ())
-            }
-            progressContinuation.finish()
-        }
     }
 
     // MARK: - Encoding

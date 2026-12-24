@@ -54,11 +54,12 @@ let sourceAsset = AVURLAsset(url: sourceURL, options: [
 ])
 let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
 let exporter = ExportSession()
-Task {
+let progressTask = Task {
     for await progress in exporter.progressStream {
         print("Export progress: \(progress)")
     }
 }
+defer { progressTask.cancel() }
 
 try await exporter.export(
     asset: sourceAsset,
@@ -69,6 +70,10 @@ try await exporter.export(
 ```
 
 Most of the audio and video configuration is optional which is why there are no audio settings specified here. By default you get AAC with 2 channels at the source's sample rate.
+
+`progressStream` stays open between exports. If you reuse an `ExportSession`, keep the same observer for all its exports and cancel it when you're done with the session. The `defer` above does that even if the export throws.
+
+A successful export yields `1` before returning, though the observer may process it later. Failed and cancelled exports throw without a final `1`. Use `try await exporter.export(...)` to tell when the export is done.
 
 ### All Nice Parameters
 
@@ -81,11 +86,12 @@ let sourceAsset = AVURLAsset(url: sourceURL, options: [
 ])
 let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
 let exporter = ExportSession()
-Task {
+let progressTask = Task {
     for await progress in exporter.progressStream {
         print("Export progress: \(progress)")
     }
 }
+defer { progressTask.cancel() }
 
 let locationMetadata = AVMutableMetadataItem()
 locationMetadata.key = AVMetadataKey.commonKeyLocation.rawValue as NSString
@@ -117,11 +123,12 @@ let sourceAsset = AVURLAsset(url: sourceURL, options: [
 ])
 let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
 let exporter = ExportSession()
-Task {
+let progressTask = Task {
     for await progress in exporter.progressStream {
         print("Export progress: \(progress)")
     }
 }
+defer { progressTask.cancel() }
 
 let locationMetadata = AVMutableMetadataItem()
 locationMetadata.key = AVMetadataKey.commonKeyLocation.rawValue as NSString
@@ -192,11 +199,12 @@ let sourceAsset = AVURLAsset(url: sourceURL, options: [
 ])
 let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
 let exporter = ExportSession()
-Task {
+let progressTask = Task {
     for await progress in exporter.progressStream {
         print("Export progress: \(progress)")
     }
 }
+defer { progressTask.cancel() }
 
 var audioSettings = AudioOutputSettings.default.settingsDictionary
 audioSettings[AVVideoAverageBitRateKey] = 65_536

@@ -263,16 +263,9 @@ final class ExportSessionTests: BaseTests {
         #expect(videoFormat.extensions[.yCbCrMatrix] == .yCbCrMatrix(.itu_R_709_2))
     }
 
-    @Test func test_export_progress() async throws {
+    @Test(.timeLimit(.minutes(1))) func test_export_progress() async throws {
         let sourceURL = resourceURL(named: "test-720p-h264-24fps.mov")
-        let progressValues = SendableWrapper<[Float]>([])
-
         let subject = ExportSession()
-        Task {
-            for await progress in subject.progressStream {
-                progressValues.value.append(progress)
-            }
-        }
         try await subject.export(
             asset: makeAsset(url: sourceURL),
             video: .codec(.h264, width: 1280, height: 720),
@@ -280,11 +273,89 @@ final class ExportSessionTests: BaseTests {
             as: .mov
         )
 
-        // Wait for last progress value to be yielded.
-        try await Task.sleep(for: .milliseconds(10))
-        #expect(progressValues.value.count > 2, "There should be intermediate progress updates")
-        #expect(progressValues.value.first == 0.0)
-        #expect(progressValues.value.last == 1.0)
+        // The export can finish before the observer starts reading.
+        var values: [Float] = []
+        for await progress in subject.progressStream {
+            values.append(progress)
+            if progress == 1 { break }
+        }
+        #expect(values.first == 0)
+        #expect(values.contains { $0 > 0 && $0 < 1 })
+        #expect(values.last == 1)
+    }
+
+    /// The progress task used to keep the writer alive after an error or cancellation.
+    /// Signal from deinit so the test can wait for the last reference to go away.
+    private final class FrameError: Error {
+        private let released: AsyncStream<Void>.Continuation
+
+        init(_ released: AsyncStream<Void>.Continuation) {
+            self.released = released
+        }
+
+        deinit {
+            released.yield()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func test_export_releases_frame_error_and_can_report_progress_again() async throws {
+        let video = try await TestVideo.make(frameCount: 3)
+        let destination = makeTemporaryURL()
+        let subject = ExportSession()
+        let (released, continuation) = AsyncStream<Void>.makeStream()
+        await #expect(throws: FrameError.self) {
+            try await subject.export(
+                asset: self.makeAsset(url: video.url.url),
+                video: .codec(.h264, size: TestVideo.size),
+                drawFrame: { _ in throw FrameError(continuation) },
+                to: destination.url,
+                as: .mp4
+            )
+        }
+        var releases = released.makeAsyncIterator()
+        try #require(await releases.next() != nil, "The export retained the thrown error")
+
+        // The first draw failed before any frame was written. Only the initial zero
+        // should precede the next export's progress on the same stream.
+        var progress = subject.progressStream.makeAsyncIterator()
+        #expect(await progress.next() == 0)
+        let retry = makeTemporaryURL(function: #function + "-retry")
+        try await subject.export(
+            asset: makeAsset(url: video.url.url),
+            audioOutputSettings: [:],
+            videoOutputSettings: VideoOutputSettings.codec(.h264, size: TestVideo.size).settingsDictionary,
+            to: retry.url,
+            as: .mp4
+        )
+        #expect(await progress.next() == 0)
+        while let value = await progress.next() {
+            if value == 1 { return }
+        }
+        Issue.record("Progress ended before the retry reached 1")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func test_cancellation_before_writing_releases_draw_frame() async throws {
+        let video = try await TestVideo.make(frameCount: 3)
+        let destination = makeTemporaryURL()
+        let subject = ExportSession()
+        let (released, continuation) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            // Cancel before calling export so we never race the first frame.
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await subject.export(
+                asset: AVURLAsset(url: video.url.url),
+                audioOutputSettings: [:],
+                videoOutputSettings: VideoOutputSettings.codec(.h264, size: TestVideo.size).settingsDictionary,
+                drawFrame: { [error = FrameError(continuation)] _ in throw error },
+                to: destination.url,
+                as: .mp4
+            )
+        }
+        await #expect(throws: CancellationError.self) {
+            try await task.value
+        }
+        var releases = released.makeAsyncIterator()
+        #expect(await releases.next() != nil, "The cancelled export retained the drawFrame callback")
     }
 
     @Test func test_export_works_with_no_audio() async throws {
