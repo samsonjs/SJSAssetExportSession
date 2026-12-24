@@ -73,7 +73,12 @@ public struct VideoOutputSettings: Hashable, Sendable, Codable {
     public enum Color: Hashable, Sendable, Codable {
         /// Standard dynamic range colours (BT.709 which roughly corresponds to SRGB)
         case sdr
-        /// High dynamic range colours (BT.2020)
+        /// High dynamic range colours (BT.2020). A source that declares HDR keeps its own
+        /// transfer function, so a PQ source exports as PQ; other sources get HLG. H.264
+        /// can't carry HDR: asking for it with an H.264 codec throws
+        /// ``ExportSession/Error/setupFailure(_:)`` with
+        /// ``ExportSession/SetupFailureReason/h264HdrIncompatible``. Use an HEVC codec, or
+        /// the settings-dictionary overload, for H.264 HDR.
         case hdr
 
         var properties: [String: any Sendable] {
@@ -109,6 +114,10 @@ public struct VideoOutputSettings: Hashable, Sendable, Codable {
     public let scaleMode: ScaleMode
     public let fps: Int?
     public let bitrate: Int?
+    /// The output's colour. Nil lets the codec decide: HEVC keeps the source's colour, with
+    /// 10-bit frames for an HDR source as HEVC Main 10 allows; H.264 writes SDR, tone-mapping
+    /// HDR sources and keeping the declared colour of SDR ones. Asking for ``Color/hdr`` with
+    /// an H.264 codec throws ``ExportSession/Error/setupFailure(_:)``.
     public let color: Color?
 
     /// Starts with the given codec and size, scaling to fit by default.
@@ -183,21 +192,37 @@ extension VideoOutputSettings {
 }
 
 extension AVMutableVideoComposition {
+    /// Stamps the source's declared colour onto the composition. ``applyingFrameRateAndColour(_:)``
+    /// runs after it, so an explicit colour in the settings overrides the stamp.
+    func applyingSourceColour(_ colour: SourceColour) -> AVMutableVideoComposition {
+        colorPrimaries = colour.colorPrimaries
+        colorTransferFunction = colour.transferFunction
+        colorYCbCrMatrix = colour.yCbCrMatrix
+        return self
+    }
+
     func applyingFrameRateAndColour(_ settings: VideoOutputSettings) -> AVMutableVideoComposition {
         if let fps = settings.fps {
             sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
             frameDuration = CMTime(seconds: 1.0 / Double(fps), preferredTimescale: 600)
         }
         switch settings.color {
-        case nil: break
+        case nil:
+            // Keep the colour the composition carries — the source's, stamped by
+            // applyingSourceColour(_:).
+            break
         case .sdr:
             colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
             colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
             colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         case .hdr:
-            colorPrimaries = AVVideoColorPrimaries_ITU_R_2020
-            colorTransferFunction = AVVideoTransferFunction_ITU_R_2100_HLG
-            colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_2020
+            // Keep the composition's HDR colour — a PQ source stays PQ — and write the HLG
+            // triple only when the source declares no HDR.
+            if !isHDR {
+                colorPrimaries = AVVideoColorPrimaries_ITU_R_2020
+                colorTransferFunction = AVVideoTransferFunction_ITU_R_2100_HLG
+                colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_2020
+            }
         }
         return self
     }

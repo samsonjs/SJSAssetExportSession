@@ -15,6 +15,7 @@ extension ExportSession {
         case cannotAddAudioOutput
         case cannotAddVideoInput
         case cannotAddVideoOutput
+        case h264HdrIncompatible
         case videoSettingsInvalid
         case videoTracksEmpty
 
@@ -32,6 +33,8 @@ extension ExportSession {
                 "Can't add video input to writer"
             case .cannotAddVideoOutput:
                 "Can't add video output to reader"
+            case .h264HdrIncompatible:
+                "H.264 encodes 8-bit and can't carry HDR colour. Use HEVC for HDR output, or .color(.sdr) for SDR."
             case .videoSettingsInvalid:
                 "Invalid video output settings"
             case .videoTracksEmpty:
