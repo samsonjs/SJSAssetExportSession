@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Both export methods have new overloads with an `onProgress` closure. It runs on the main actor for a single export. The original overloads and `progressStream` remain available.
+
 ### Fixed
 - Fixed failed and cancelled exports keeping the sample writer alive. This could retain an error thrown by `drawFrame` or, when cancelled before writing, the callback and everything it captured.
 - Fixed exports never finishing for a short cut of slo-mo audio. Photos hands over a slo-mo video with an audio mix that sets `.varispeed`, and exporting a cut of a second or less from the slowed part with that mix hung without returning or throwing. A mix's `.varispeed` is now ignored and AVFoundation's default time pitch algorithm is used for that track, so every export of time-scaled audio with such a mix sounds different than before, not only the short cuts.

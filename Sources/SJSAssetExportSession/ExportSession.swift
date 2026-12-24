@@ -60,6 +60,39 @@ public final class ExportSession: Sendable {
         to outputURL: URL,
         as fileType: AVFileType
     ) async throws {
+        try await export(
+            asset: asset,
+            optimizeForNetworkUse: optimizeForNetworkUse,
+            metadata: metadata,
+            timeRange: timeRange,
+            audio: audio,
+            mix: mix,
+            video: video,
+            drawFrame: drawFrame,
+            to: outputURL,
+            as: fileType,
+            onProgress: nil
+        )
+    }
+
+    /// Like ``export(asset:optimizeForNetworkUse:metadata:timeRange:audio:mix:video:drawFrame:to:as:)``, with progress for this export.
+    ///
+    /// `onProgress` runs on the main actor. It receives 0 when writing starts and 1 before
+    /// a successful return. Intermediate updates may be combined. Keep the callback brief
+    /// as the export waits for it to return. The session also updates ``progressStream``.
+    public func export(
+        asset: sending AVAsset,
+        optimizeForNetworkUse: Bool = false,
+        metadata: sending [AVMetadataItem] = [],
+        timeRange: CMTimeRange? = nil,
+        audio: sending AudioOutputSettings = .default,
+        mix: sending AVAudioMix? = nil,
+        video: sending VideoOutputSettings,
+        drawFrame: sending FrameArtist? = nil,
+        to outputURL: URL,
+        as fileType: AVFileType,
+        onProgress: (@MainActor @Sendable (Float) -> Void)?
+    ) async throws {
         let videoComposition = try await AVMutableVideoComposition.videoComposition(
             withPropertiesOf: asset
         ).applyingFrameRateAndColour(video)
@@ -78,7 +111,7 @@ public final class ExportSession: Sendable {
             outputURL: outputURL,
             fileType: fileType
         )
-        try await sampleWriter.writeSamples()
+        try await sampleWriter.writeSamples(onProgress: onProgress)
     }
 
     /**
@@ -131,6 +164,41 @@ public final class ExportSession: Sendable {
         to outputURL: URL,
         as fileType: AVFileType
     ) async throws {
+        try await export(
+            asset: asset,
+            optimizeForNetworkUse: optimizeForNetworkUse,
+            metadata: metadata,
+            timeRange: timeRange,
+            audioOutputSettings: audioOutputSettings,
+            mix: mix,
+            videoOutputSettings: videoOutputSettings,
+            composition: composition,
+            drawFrame: drawFrame,
+            to: outputURL,
+            as: fileType,
+            onProgress: nil
+        )
+    }
+
+    /// Like ``export(asset:optimizeForNetworkUse:metadata:timeRange:audioOutputSettings:mix:videoOutputSettings:composition:drawFrame:to:as:)``, with progress for this export.
+    ///
+    /// `onProgress` runs on the main actor. It receives 0 when writing starts and 1 before
+    /// a successful return. Intermediate updates may be combined. Keep the callback brief
+    /// as the export waits for it to return. The session also updates ``progressStream``.
+    public func export(
+        asset: sending AVAsset,
+        optimizeForNetworkUse: Bool = false,
+        metadata: sending [AVMetadataItem] = [],
+        timeRange: CMTimeRange? = nil,
+        audioOutputSettings: [String: any Sendable]?,
+        mix: sending AVAudioMix? = nil,
+        videoOutputSettings: [String: any Sendable],
+        composition: sending AVVideoComposition? = nil,
+        drawFrame: sending FrameArtist? = nil,
+        to outputURL: URL,
+        as fileType: AVFileType,
+        onProgress: (@MainActor @Sendable (Float) -> Void)?
+    ) async throws {
         // Frames from our own composition come out at the source size and are scaled to fit.
         let scaleMode: VideoOutputSettings.ScaleMode? = composition == nil ? .fit : nil
         let videoComposition: AVVideoComposition = if let composition {
@@ -159,6 +227,6 @@ public final class ExportSession: Sendable {
             outputURL: outputURL,
             fileType: fileType
         )
-        try await sampleWriter.writeSamples()
+        try await sampleWriter.writeSamples(onProgress: onProgress)
     }
 }

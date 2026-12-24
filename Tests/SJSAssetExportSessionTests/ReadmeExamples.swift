@@ -9,12 +9,30 @@ import AVFoundation
 import CoreImage
 import SJSAssetExportSession
 
+// Adding a defaulted parameter would still compile the calls below, but would break
+// callers that refer to the original methods by their full names.
+private func originalExportMethods(on session: ExportSession) {
+    _ = session.export(asset:optimizeForNetworkUse:metadata:timeRange:audio:mix:video:drawFrame:to:as:)
+    _ = session.export(asset:optimizeForNetworkUse:metadata:timeRange:audioOutputSettings:mix:videoOutputSettings:composition:drawFrame:to:as:)
+}
+
 private func readmeNiceExample() async throws {
     let sourceURL = URL.documentsDirectory.appending(component: "some-video.mov")
     let sourceAsset = AVURLAsset(url: sourceURL, options: [
         AVURLAssetPreferPreciseDurationAndTimingKey: true,
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
+    try await ExportSession().export(
+        asset: sourceAsset,
+        video: .codec(.h264, width: 1280, height: 720),
+        to: destinationURL,
+        as: .mp4
+    ) { progress in
+        print("Export progress: \(progress)")
+    }
+}
+
+private func readmeProgressStreamExample(files: [(URL, URL)]) async throws {
     let exporter = ExportSession()
     let progressTask = Task {
         for await progress in exporter.progressStream {
@@ -23,12 +41,14 @@ private func readmeNiceExample() async throws {
     }
     defer { progressTask.cancel() }
 
-    try await exporter.export(
-        asset: sourceAsset,
-        video: .codec(.h264, width: 1280, height: 720),
-        to: destinationURL,
-        as: .mp4
-    )
+    for (sourceURL, destinationURL) in files {
+        try await exporter.export(
+            asset: AVURLAsset(url: sourceURL),
+            video: .codec(.h264, width: 1280, height: 720),
+            to: destinationURL,
+            as: .mp4
+        )
+    }
 }
 
 private func readmeCompleteNiceExample() async throws {
@@ -38,12 +58,6 @@ private func readmeCompleteNiceExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    let progressTask = Task {
-        for await progress in exporter.progressStream {
-            print("Export progress: \(progress)")
-        }
-    }
-    defer { progressTask.cancel() }
 
     let locationMetadata = AVMutableMetadataItem()
     locationMetadata.key = AVMetadataKey.commonKeyLocation.rawValue as NSString
@@ -60,7 +74,8 @@ private func readmeCompleteNiceExample() async throws {
             .bitrate(1_000_000)
             .color(.sdr),
         to: destinationURL,
-        as: .mp4
+        as: .mp4,
+        onProgress: { progress in print("Export progress: \(progress)") }
     )
 }
 
@@ -71,12 +86,6 @@ private func readmeFlexibleExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    let progressTask = Task {
-        for await progress in exporter.progressStream {
-            print("Export progress: \(progress)")
-        }
-    }
-    defer { progressTask.cancel() }
 
     let locationMetadata = AVMutableMetadataItem()
     locationMetadata.key = AVMetadataKey.commonKeyLocation.rawValue as NSString
@@ -114,7 +123,8 @@ private func readmeFlexibleExample() async throws {
         ],
         composition: videoComposition,
         to: destinationURL,
-        as: .mp4
+        as: .mp4,
+        onProgress: { progress in print("Export progress: \(progress)") }
     )
 }
 
@@ -144,12 +154,6 @@ private func readmeMixAndMatchExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    let progressTask = Task {
-        for await progress in exporter.progressStream {
-            print("Export progress: \(progress)")
-        }
-    }
-    defer { progressTask.cancel() }
 
     var audioSettings = AudioOutputSettings.default.settingsDictionary
     audioSettings[AVVideoAverageBitRateKey] = 65_536
@@ -161,7 +165,8 @@ private func readmeMixAndMatchExample() async throws {
         audioOutputSettings: audioSettings,
         videoOutputSettings: videoSettings,
         to: destinationURL,
-        as: .mp4
+        as: .mp4,
+        onProgress: { progress in print("Export progress: \(progress)") }
     )
 }
 
