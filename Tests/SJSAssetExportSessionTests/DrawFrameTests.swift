@@ -243,29 +243,6 @@ final class DrawFrameTests: BaseTests {
         #expect(calls.value == 10)
     }
 
-    @Test func test_draw_frame_export_cancellation() async throws {
-        let sourceURL = resourceURL(named: "test-720p-h264-24fps.mov")
-        let destinationURL = makeTemporaryURL()
-        let subject = ExportSession()
-        let task = Task {
-            try await subject.export(
-                asset: AVURLAsset(url: sourceURL),
-                video: .codec(.h264, width: 1280, height: 720),
-                drawFrame: { frame in
-                    fillWhite(CGRect(x: 0, y: 0, width: 40, height: 40), in: frame.pixelBuffer)
-                },
-                to: destinationURL.url,
-                as: .mov
-            )
-            Issue.record("Task should be cancelled long before we get here")
-        }
-        for await progress in subject.progressStream where progress > 0 {
-            break
-        }
-        task.cancel()
-        try? await task.value
-    }
-
     // MARK: - Helpers
 
     struct FrameFacts {

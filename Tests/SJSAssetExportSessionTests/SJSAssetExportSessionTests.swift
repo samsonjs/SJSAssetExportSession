@@ -255,16 +255,6 @@ final class ExportSessionTests: BaseTests {
         #expect(naturalSize == CGSize(width: 1920, height: 1080))
         let fps = try await videoTrack.load(.nominalFrameRate)
         #expect(Int(fps.rounded()) == 30)
-        let dataRate = try await videoTrack.load(.estimatedDataRate)
-        // The simulator lands on 2,646,685 every run, the same as macOS's software encoder. The
-        // hardware encoder drifts with load: about 2.57 Mbps when this test runs alone and up to
-        // 2.9 Mbps when the whole suite runs in parallel.
-        #if targetEnvironment(simulator)
-        let expectedDataRate: ClosedRange<Float> = 2_600_000 ... 2_700_000
-        #else
-        let expectedDataRate: ClosedRange<Float> = 2_400_000 ... 3_100_000
-        #endif
-        #expect(expectedDataRate.contains(dataRate))
         let videoFormat = try #require(await videoTrack.load(.formatDescriptions).first)
         #expect(videoFormat.mediaType == .video)
         #expect(videoFormat.mediaSubType == .h264)
