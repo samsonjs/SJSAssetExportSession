@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- `SetupFailureReason.h264HdrIncompatible` — the reason an H.264 export with `.color(.hdr)` throws; its description names the constraint instead of the generic invalid-settings message.
+
+### Changed
+- An export that doesn't set a colour now lets the codec decide: HEVC keeps the source's colour and exports an HDR source as HEVC Main 10, while H.264 writes SDR, tone-mapping HDR sources to BT.709 and keeping the declared colour of SDR sources, wide-gamut included. The colour comes from the enabled tracks that have media in the exported time range — composition segments and plain-track segments alike — and an HDR segment decides when a range spans both kinds, so the output doesn't depend on segment order.
+- `.color(.hdr)` with H.264 now throws `setupFailure(.h264HdrIncompatible)` — H.264 encodes 8-bit and can't carry HDR — and the settings-dictionary overload remains the escape hatch. With HEVC it keeps an HDR source's own transfer function, so a PQ source exports as PQ instead of HLG, and fills the source's undeclared colour parts from the BT.2020/HLG defaults, as AVFoundation requires all three colour keys.
+
 ### Fixed
 - Fixed exports never finishing for a short cut of slo-mo audio. Photos hands over a slo-mo video with an audio mix that sets `.varispeed`, and exporting a cut of a second or less from the slowed part with that mix hung without returning or throwing. A mix's `.varispeed` is now ignored and AVFoundation's default time pitch algorithm is used for that track, so every export of time-scaled audio with such a mix sounds different than before, not only the short cuts.
 

@@ -54,14 +54,36 @@ public final class ExportSession: Sendable {
         to outputURL: URL,
         as fileType: AVFileType
     ) async throws {
+        let (effectiveVideo, sourceColour) = try await Self.resolveColour(
+            video: video, asset: asset, timeRange: timeRange
+        )
         let videoComposition = try await AVMutableVideoComposition.videoComposition(
             withPropertiesOf: asset
-        ).applyingFrameRateAndColour(video)
+        ).applyingSourceColour(sourceColour).applyingFrameRateAndColour(effectiveVideo)
+        var videoOutputSettings = effectiveVideo.settingsDictionary
+        if videoComposition.isHDR, effectiveVideo.codec == .hevc {
+            // Without the Main 10 profile level the iOS encoder writes 8-bit from 10-bit frames.
+            var compression = videoOutputSettings[AVVideoCompressionPropertiesKey]
+                as? [String: any Sendable] ?? [:]
+            compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main10_AutoLevel as String
+            videoOutputSettings[AVVideoCompressionPropertiesKey] = compression
+        }
+        if effectiveVideo.color == .hdr, sourceColour.isHDR {
+            // .hdr keeps the source's HDR colour rather than forcing the HLG triple. Apple
+            // requires all three colour keys, so the declared values merge over the BT.2020/HLG
+            // defaults: a source that declares only its transfer function still gets a complete
+            // set.
+            var colourProperties = VideoOutputSettings.Color.hdr.properties
+            for (key, value) in sourceColour.properties {
+                colourProperties[key] = value
+            }
+            videoOutputSettings[AVVideoColorPropertiesKey] = colourProperties
+        }
         let sampleWriter = try await SampleWriter(
             asset: asset,
             audioOutputSettings: audio.settingsDictionary,
             audioMix: mix,
-            videoOutputSettings: video.settingsDictionary,
+            videoOutputSettings: videoOutputSettings,
             videoComposition: videoComposition,
             scaleMode: video.scaleMode,
             timeRange: timeRange,
@@ -162,5 +184,37 @@ public final class ExportSession: Sendable {
             }
         }
         try await sampleWriter.writeSamples()
+    }
+
+    /// The requested video settings adjusted for what the source's colour allows, and the
+    /// colour the source declares.
+    private static func resolveColour(
+        video: VideoOutputSettings,
+        asset: AVAsset,
+        timeRange: CMTimeRange?
+    ) async throws -> (effective: VideoOutputSettings, sourceColour: SourceColour) {
+        if case .h264 = video.codec, video.color == .hdr {
+            // H.264 encodes 8-bit and can't carry HDR colour. The settings-dictionary overload
+            // stays available for combinations this API won't build.
+            throw Error.setupFailure(.h264HdrIncompatible)
+        }
+        var effectiveVideo = video
+        // An explicit SDR output overwrites the source's stamp and no branch reads the source's
+        // colour, so the detection's file lookups don't run and can't fail the export.
+        let sourceColour: SourceColour
+        if video.color == .sdr {
+            sourceColour = SourceColour()
+        } else {
+            sourceColour = try await asset.sourceVideoColour(timeRange: timeRange)
+        }
+        if case .h264 = video.codec, video.color == nil, sourceColour.isHDR {
+            // H.264 can't carry HDR, and squeezing a 10-bit HDR signal into 8-bit frames under
+            // its own tags already changes the picture. Tone-mapping to SDR is the more
+            // predictable default, and AVFoundation tone-maps when both the composition and
+            // the output say SDR. Only HDR sources convert: a wide-gamut SDR source keeps its
+            // declared colour.
+            effectiveVideo = video.color(.sdr)
+        }
+        return (effectiveVideo, sourceColour)
     }
 }
