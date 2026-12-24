@@ -15,18 +15,22 @@ The simplest usage is something like this:
 
 ```swift
 let exporter = ExportSession()
-Task {
+let progressTask = Task {
     for await progress in exporter.progressStream {
         print("Progress: \(progress)")
     }
 }
+defer { progressTask.cancel() }
+
 try await exporter.export(
     asset: AVURLAsset(url: sourceURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]),
     video: .codec(.h264, width: 1280, height: 720),
-    to: URL.temporaryDirectory.appeding(component: "new-video.mp4"),
+    to: URL.temporaryDirectory.appending(component: "new-video.mp4"),
     as: .mp4
 )
 ```
+
+The session keeps ``ExportSession/progressStream`` open between exports. Cancel the task observing it when you're done with the session, even if the export throws.
 
 ## Topics
 

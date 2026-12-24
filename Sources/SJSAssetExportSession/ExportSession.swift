@@ -8,6 +8,12 @@
 public import AVFoundation
 
 public final class ExportSession: Sendable {
+    /// Progress for successive exports on this session. Each successful export yields 1
+    /// before returning, though the observer may process it later. Failed and cancelled
+    /// exports throw without yielding a final 1.
+    ///
+    /// The stream stays open between exports. Cancel the observing task when you're
+    /// done with the session.
     public let progressStream: AsyncStream<Float>
 
     private let progressContinuation: AsyncStream<Float>.Continuation
@@ -68,14 +74,10 @@ public final class ExportSession: Sendable {
             optimizeForNetworkUse: optimizeForNetworkUse,
             metadata: metadata,
             drawFrame: drawFrame,
+            progressContinuation: progressContinuation,
             outputURL: outputURL,
             fileType: fileType
         )
-        Task { [progressContinuation] in
-            for await progress in sampleWriter.progressStream {
-                progressContinuation.yield(progress)
-            }
-        }
         try await sampleWriter.writeSamples()
     }
 
@@ -153,14 +155,10 @@ public final class ExportSession: Sendable {
             optimizeForNetworkUse: optimizeForNetworkUse,
             metadata: metadata,
             drawFrame: drawFrame,
+            progressContinuation: progressContinuation,
             outputURL: outputURL,
             fileType: fileType
         )
-        Task { [progressContinuation] in
-            for await progress in sampleWriter.progressStream {
-                progressContinuation.yield(progress)
-            }
-        }
         try await sampleWriter.writeSamples()
     }
 }

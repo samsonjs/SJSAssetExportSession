@@ -16,11 +16,12 @@ private func readmeNiceExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    Task {
+    let progressTask = Task {
         for await progress in exporter.progressStream {
             print("Export progress: \(progress)")
         }
     }
+    defer { progressTask.cancel() }
 
     try await exporter.export(
         asset: sourceAsset,
@@ -37,11 +38,12 @@ private func readmeCompleteNiceExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    Task {
+    let progressTask = Task {
         for await progress in exporter.progressStream {
             print("Export progress: \(progress)")
         }
     }
+    defer { progressTask.cancel() }
 
     let locationMetadata = AVMutableMetadataItem()
     locationMetadata.key = AVMetadataKey.commonKeyLocation.rawValue as NSString
@@ -69,11 +71,12 @@ private func readmeFlexibleExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    Task {
+    let progressTask = Task {
         for await progress in exporter.progressStream {
             print("Export progress: \(progress)")
         }
     }
+    defer { progressTask.cancel() }
 
     let locationMetadata = AVMutableMetadataItem()
     locationMetadata.key = AVMetadataKey.commonKeyLocation.rawValue as NSString
@@ -141,11 +144,12 @@ private func readmeMixAndMatchExample() async throws {
     ])
     let destinationURL = URL.temporaryDirectory.appending(component: "shiny-new-video.mp4")
     let exporter = ExportSession()
-    Task {
+    let progressTask = Task {
         for await progress in exporter.progressStream {
             print("Export progress: \(progress)")
         }
     }
+    defer { progressTask.cancel() }
 
     var audioSettings = AudioOutputSettings.default.settingsDictionary
     audioSettings[AVVideoAverageBitRateKey] = 65_536
