@@ -284,6 +284,53 @@ final class ExportSessionTests: BaseTests {
         #expect(values.last == 1)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func test_progress_callback_is_per_export_and_the_stream_receives_both_exports() async throws {
+        struct DrawError: Error {}
+        let video = try await TestVideo.make(fps: 4, frameCount: 4)
+        let subject = ExportSession()
+        let destination = makeTemporaryURL()
+        var failed: [Float] = []
+        await #expect(throws: DrawError.self) {
+            try await subject.export(
+                asset: self.makeAsset(url: video.url.url),
+                audioOutputSettings: [:],
+                videoOutputSettings: VideoOutputSettings.codec(.h264, size: TestVideo.size).settingsDictionary,
+                drawFrame: { _ in throw DrawError() },
+                to: destination.url,
+                as: .mp4,
+                onProgress: { failed.append($0) }
+            )
+        }
+
+        let retry = makeTemporaryURL(function: #function + "-retry")
+        var succeeded: [Float] = []
+        try await subject.export(
+            asset: makeAsset(url: video.url.url),
+            video: .codec(.h264, size: TestVideo.size),
+            to: retry.url,
+            as: .mp4
+        ) { progress in
+            MainActor.assertIsolated()
+            succeeded.append(progress)
+        }
+
+        #expect(failed == [0])
+        #expect(succeeded.first == 0)
+        #expect(succeeded.contains { $0 > 0 && $0 < 1 })
+        #expect(succeeded.last == 1)
+        #expect(succeeded == succeeded.sorted())
+
+        // Both exports start at zero. The successful one adds four frame timestamps
+        // starting at zero, even if the callback combines intermediate updates.
+        var streamed: [Float] = []
+        for await value in subject.progressStream {
+            streamed.append(value)
+            if value == 1 { break }
+        }
+        #expect(streamed == [0, 0, 0, 0.25, 0.5, 0.75, 1])
+    }
+
     /// The progress task used to keep the writer alive after an error or cancellation.
     /// Signal from deinit so the test can wait for the last reference to go away.
     private final class FrameError: Error {
@@ -445,7 +492,7 @@ final class ExportSessionTests: BaseTests {
         }
     }
 
-    @Test func test_export_cancellation() async throws {
+    @Test @MainActor func test_export_cancellation() async throws {
         let sourceURL = resourceURL(named: "test-720p-h264-24fps.mov")
         let destinationURL💥 = makeTemporaryURL()
         // Hold the first frame until the task is cancelled so the export can't finish first, no
@@ -454,6 +501,7 @@ final class ExportSessionTests: BaseTests {
         let taskCancelled = DispatchSemaphore(value: 0)
         let isFirstFrame = OSAllocatedUnfairLock(initialState: true)
         let subject = ExportSession()
+        var progress: [Float] = []
         let task = Task {
             let sourceAsset = AVURLAsset(url: sourceURL, options: [
                 AVURLAssetPreferPreciseDurationAndTimingKey: true,
@@ -472,7 +520,8 @@ final class ExportSessionTests: BaseTests {
                     }
                 },
                 to: destinationURL💥.url,
-                as: .mov
+                as: .mov,
+                onProgress: { progress.append($0) }
             )
         }
         for await _ in firstFrameStarted {
@@ -483,6 +532,8 @@ final class ExportSessionTests: BaseTests {
         await #expect(throws: CancellationError.self) {
             try await task.value
         }
+        #expect(progress.first == 0)
+        #expect(!progress.contains(1))
     }
 
     @Test func test_writing_metadata() async throws {

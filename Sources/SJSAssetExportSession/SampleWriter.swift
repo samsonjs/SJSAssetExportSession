@@ -47,6 +47,7 @@ actor SampleWriter {
     private var videoInput: AVAssetWriterInput?
     private var videoFrames: VideoFrameSource?
     private var videoFrameError: (any Swift.Error)?
+    private var latestProgress: Float = 0
     private var isAudioFinished: Bool { audioLanes.allSatisfy(\.isFinished) }
     private var isVideoFinished = false
 
@@ -167,7 +168,7 @@ actor SampleWriter {
         self.videoInput = videoInput
     }
 
-    func writeSamples() async throws {
+    func writeSamples(onProgress: (@MainActor @Sendable (Float) -> Void)?) async throws {
         guard let reader, let writer else { throw CancellationError() }
         try Task.checkCancellation()
 
@@ -187,6 +188,7 @@ actor SampleWriter {
         }
 
         progressContinuation.yield(0.0)
+        await onProgress?(0)
 
         writer.startWriting()
         writer.startSession(atSourceTime: timeRange.start)
@@ -199,11 +201,19 @@ actor SampleWriter {
 
         // The reader completes once it's handed over its last frame, which can still have
         // output frames left to fill, so this waits for the inputs instead.
+        var reportedProgress: Float = 0
         while !(isAudioFinished && isVideoFinished),
               reader.status == .reading || reader.status == .completed,
               writer.status == .writing
         {
             try await Task.sleep(for: .milliseconds(10))
+
+            // Sample the latest value here so fast exports don't queue a main actor
+            // task for every frame. Save 1 for when the writer finishes.
+            if let onProgress, latestProgress > reportedProgress, latestProgress < 1 {
+                reportedProgress = latestProgress
+                await onProgress(reportedProgress)
+            }
         }
 
         // The inputs can finish before the sleep above notices a cancellation, so check again
@@ -230,6 +240,7 @@ actor SampleWriter {
         }
 
         progressContinuation.yield(1.0)
+        await onProgress?(1)
     }
 
     // MARK: - Encoding
@@ -308,6 +319,7 @@ actor SampleWriter {
             let endTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
             let samplePresentationTime = endTime - timeRange.start
             let progress = Float(samplePresentationTime.seconds / timeRange.duration.seconds)
+            latestProgress = progress
             progressContinuation.yield(progress)
         }
 

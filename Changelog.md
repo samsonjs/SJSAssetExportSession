@@ -4,6 +4,7 @@
 
 ### Added
 - `SetupFailureReason.h264HdrIncompatible` — the reason an H.264 export with `.color(.hdr)` throws; its description names the constraint instead of the generic invalid-settings message.
+- Both export methods have new overloads with an `onProgress` closure. It runs on the main actor for a single export. The original overloads and `progressStream` remain available.
 
 ### Changed
 - An export that doesn't set a colour now lets the codec decide: HEVC keeps the source's colour and exports an HDR source as HEVC Main 10, while H.264 writes SDR, tone-mapping HDR sources to BT.709 and keeping the declared colour of SDR sources, wide-gamut included. The colour comes from the enabled tracks that have media in the exported time range — composition segments and plain-track segments alike — and an HDR segment decides when a range spans both kinds, so the output doesn't depend on segment order.
