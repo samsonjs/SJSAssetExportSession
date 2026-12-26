@@ -139,6 +139,23 @@ jobs:
         with:
           ios-version: "27"
 
+      # Boot both simulators and wait for them to finish booting before
+      # xcodebuild starts. The two iOS hangs of Dec 25 (issue #28) both died
+      # here: the second destination stalled while the fresh clone was still
+      # finishing its first-boot setup, and the job sat with no output until
+      # its timeout. bootstatus -b is the wait golden.sh uses for the golden's
+      # one boot; a clone comes up in about 4 seconds, so this costs seconds.
+      - name: Boot the simulators
+        shell: bash
+        env:
+          UDIDS: ${{ steps.ios26.outputs.udid }} ${{ steps.ios27.outputs.udid }}
+        run: |
+          set -euo pipefail
+          read -ra uids <<< "$UDIDS"
+          for udid in "${uids[@]}"; do
+            xcrun simctl bootstatus "$udid" -b
+          done
+
       # No project or workspace: the action builds the package itself.
       - name: Run tests
         uses: https://git.samhuri.net/sjs/actions/xcodebuild@v1
